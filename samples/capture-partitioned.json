@@ -1,0 +1,5 @@
+[
+  {"id":"rank-b", "start":2, "values":["5/4","5/4",null]},
+  {"id":"rank-a", "start":0, "values":["1.25","5/4"]},
+  {"id":"late-retry", "start":3, "values":["10/8",null]}
+]

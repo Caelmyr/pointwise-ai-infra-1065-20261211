@@ -1,0 +1,6 @@
+[project]
+name = "pulsetape"
+version = "0.1.0"
+description = "Deterministic fixed-point training replay workbench"
+requires-python = ">=3.11"
+dependencies = []
