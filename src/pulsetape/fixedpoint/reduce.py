@@ -1,20 +1,27 @@
 """Compute deterministic integer pulse streams and exact prefix audits."""
 from fractions import Fraction
-from itertools import groupby
 
 from .contracts import Phase, check_pulse
 
 
-def transport_windows(rows):
-    return [list(group) for _, group in groupby(rows, key=lambda row: row[2])]
+def domain_starts(profile, ticks, width):
+    """Absolute tick indices where a fresh integration domain begins.
+
+    Domains depend only on the sealed profile and the hardware page
+    geometry, never on how the transport fragmented the round.
+    """
+    if profile == 'seekable':
+        return frozenset(range(0, ticks, width))
+    return frozenset((0,))
 
 
-def materialize(windows):
+def materialize(rows, starts):
     pulses = []
-    for rows in windows:
-        phase = Phase()
-        for _, value, _ in rows:
-            pulses.append(phase.feed(value))
+    phase = Phase()
+    for index, (_, value, _) in enumerate(rows):
+        if index in starts:
+            phase = Phase()
+        pulses.append(phase.feed(value))
     return pulses
 
 

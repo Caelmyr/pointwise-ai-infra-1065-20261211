@@ -78,3 +78,35 @@ class TestFixedPoint(TestCase):
         report = numbers.compare(before,after)
         self.assertEqual(report, {'same_input':True,'different_ticks':[0,1],'first_only':[2],
                                   'second_only':[],'max_prefix_difference':1,'sum_difference':3})
+
+    def test_transport_layout_never_moves_integration_boundaries(self):
+        whole = source('run',4,2,[{'id':'one','start':0,'values':['5/4','5/4','5/4','5/4',None]}])
+        split = source('run',4,2,[{'id':'rank-b','start':2,'values':['5/4','5/4',None]},
+                                  {'id':'rank-a','start':0,'values':['1.25','5/4']},
+                                  {'id':'late-retry','start':3,'values':['10/8',None]}])
+        for profile in ('continuous','seekable'):
+            with self.subTest(profile=profile):
+                self.assertEqual(numbers.trace(whole,profile), numbers.trace(split,profile))
+
+    def test_profile_alone_selects_the_integration_domain(self):
+        capture = self.capture(['5/4']*4)
+        continuous = numbers.trace(capture,'continuous')
+        seekable = numbers.trace(capture,'seekable')
+        self.assertEqual(continuous['pulses'],[1,1,2,1])
+        self.assertEqual(seekable['pulses'],[1,1,1,1])
+        for traced in (continuous,seekable):
+            audit = numbers.trace_audit(capture,traced['profile'],traced['pulses'])
+            self.assertEqual(audit['failure_count'],0)
+        self.assertEqual(numbers.trace_audit(capture,'continuous',continuous['pulses'])['global_rounding_target'],5)
+
+    def test_signed_domains_and_partial_tail_page(self):
+        capture = self.capture(['-5/4','-5/4','-5/4','-5/4','1/2'])
+        continuous = numbers.trace(capture,'continuous')
+        self.assertEqual(continuous['pulses'],[-1,-1,-2,-1,1])
+        self.assertEqual(sum(continuous['pulses']),-4)
+        seekable = numbers.trace(capture,'seekable')
+        self.assertEqual(seekable['pulses'],[-1,-1,-1,-1,0])
+        self.assertEqual(sum(seekable['pulses']),-4)
+        audit = numbers.trace_audit(capture,'seekable',seekable['pulses'])
+        self.assertEqual([domain['ticks'] for domain in audit['domains']],[2,2,1])
+        self.assertEqual(audit['failure_count'],0)

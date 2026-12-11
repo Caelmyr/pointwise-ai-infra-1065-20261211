@@ -15,8 +15,8 @@ The workbench ingests capture fragments and builds a content-addressed card. The
 ## Data flow
 
 - A capture stores normalized fractions and absolute tick evidence. Logical identity covers the values and the hardware layout. Fragment order and transport keys remain available for tracing provenance.
-- The compiler produces a signed pulse stream. A card's page boundaries are part of its physical format. The card digest covers the profile and all page digests. Aliases only reference card identity.
-- The consumer validates the selected page against the manifest and advances an initially configured device by the signed payload words. Intermediate extrema can affect applicability even if the final total is in range.
+- The compiler produces a signed pulse stream. Integration domains come from the sealed profile and the hardware page geometry, never from transport fragmentation, so repartitioned transports of one round seal one card. A card's page boundaries are part of its physical format. The card digest covers the profile and all page digests. Aliases only reference card identity.
+- The consumer validates the selected page against the manifest and advances an initially configured device by the signed payload words. A continuous page after page 0 is executed only once its predecessor is applied on the same device; seekable pages execute independently. Intermediate extrema can affect applicability even if the final total is in range.
 - The SQLite ledger binds a page receipt to an actual device and its application serial. Its uniqueness key guards retries. The consumer receipt includes both the materialized payload and the before/after state. The reader rechecks the chain against the device's totals.
 
 The implementation targets development and test environments using only Python 3.11 and SQLite. It models the device accumulator and persists actual parameter changes per application.

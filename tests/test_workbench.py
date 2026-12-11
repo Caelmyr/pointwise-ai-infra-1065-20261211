@@ -88,3 +88,63 @@ class TestWorkbench(TestCase):
                 input_json(path)
             path.write_text('[{"id":"r"}]')
             self.assertEqual(input_json(path),[{'id':'r'}])
+
+
+SAMPLES = Path(__file__).resolve().parent.parent/'samples'
+
+
+class TestRoundCards(TestCase):
+    """One round transported three ways: 4 ticks, page width 2, residual 5/4."""
+
+    def setUp(self):
+        self.db = self.enterContext(Database(':memory:'))
+        self.names = ('whole','partitioned','uneven')
+        for name in self.names:
+            desk.capture(self.db,name,4,2,input_json(SAMPLES/f'capture-{name}.json'))
+
+    def compile_all(self, profile=None):
+        cards = {}
+        for name in self.names:
+            alias = name if profile is None else f'{name}-{profile}'
+            cards[name] = desk.compile_card(self.db,name,alias,*(() if profile is None else (profile,)))['card']
+        return cards
+
+    def test_repartitioned_transports_seal_identical_cards_per_profile(self):
+        for profile in ('continuous','seekable'):
+            with self.subTest(profile=profile):
+                cards = self.compile_all(profile)
+                self.assertEqual(len({card['card_id'] for card in cards.values()}),1)
+                for page in (0,1):
+                    aliases = [name if profile is None else f'{name}-{profile}' for name in self.names]
+                    words = {desk.one_page(self.db,alias,page)['payload'] for alias in aliases}
+                    pulses = {tuple(desk.one_page(self.db,alias,page)['pulses']) for alias in aliases}
+                    self.assertEqual((len(words),len(pulses)),(1,1))
+
+    def test_default_compile_seals_the_whole_round_integral(self):
+        cards = self.compile_all()
+        self.assertEqual({card['profile'] for card in cards.values()},{'continuous'})
+        self.assertEqual(desk.one_page(self.db,'whole',0)['pulses'],[1,1])
+        self.assertEqual(desk.one_page(self.db,'whole',1)['pulses'],[2,1])
+        desk.apply_page(self.db,'console','whole',0)
+        desk.apply_page(self.db,'console','whole',1)
+        self.assertEqual(desk.export(self.db,'console')['net_delta'],5)
+        wire = desk.portable(self.db,'whole',1,1)['wire']
+        with self.assertRaisesRegex(ValueError,'awaits predecessor page 0'):
+            desk.apply_delivery(self.db,'temp',wire,1)
+        report = desk.export(self.db,'temp')
+        self.assertEqual((report['applications'],report['net_delta'],report['parameter']),(0,0,0))
+        with self.assertRaisesRegex(ValueError,'no receipt'):
+            desk.receipt(self.db,'temp',1)
+
+    def test_seekable_cards_apply_pages_independently_with_page_local_rounding(self):
+        self.compile_all('seekable')
+        self.assertEqual(desk.one_page(self.db,'whole-seekable',1)['pulses'],[1,1])
+        wire = desk.portable(self.db,'whole-seekable',1,1)['wire']
+        applied = desk.apply_delivery(self.db,'temp',wire,1)
+        self.assertFalse(applied['repeated'])
+        self.assertEqual(desk.export(self.db,'temp')['net_delta'],2)
+        desk.apply_page(self.db,'console','whole-seekable',0)
+        desk.apply_page(self.db,'console','whole-seekable',1)
+        self.assertEqual(desk.export(self.db,'console')['net_delta'],4)
+        integral = desk.compile_card(self.db,'whole','integral')['card']
+        self.assertNotEqual(desk.manifest(self.db,'whole-seekable')['card']['card_id'],integral['card_id'])

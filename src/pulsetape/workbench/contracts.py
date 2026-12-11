@@ -4,6 +4,11 @@ from pathlib import Path
 
 from pulsetape.fragments.contracts import identifier
 
+# Default business promise: one integration domain per round, so a fully
+# replayed card advances the device by the round's exact residual rounded
+# once. Mid-card pages of such a card wait for their predecessors on the
+# same device. `seekable` stays available per compile for devices that must
+# apply pages independently, accepting per-page rounding drift.
 DEFAULT_PROFILE = 'continuous'
 LIMIT = 4 * 1024 * 1024
 

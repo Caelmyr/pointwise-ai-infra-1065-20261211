@@ -8,6 +8,7 @@ from unittest import TestCase
 from pulsetape.http import get, post
 from pulsetape.ledger.service import Database
 from pulsetape.workbench import service as desk
+from pulsetape.workbench.contracts import input_json
 
 
 class TestEntry(TestCase):
@@ -66,3 +67,50 @@ class TestEntry(TestCase):
                 post(db,'/compile',{'name':'input','alias':'bad','unexpected':0})
             with self.assertRaises(LookupError):
                 get(db,'/missing')
+
+    def test_continuous_wire_mid_card_waits_then_restart_resumes(self):
+        samples = Path(__file__).resolve().parent.parent/'samples'
+        with TemporaryDirectory() as folder:
+            archive = Path(folder,'replay.sqlite')
+            with Database(archive) as db:
+                desk.capture(db,'ints',4,2,input_json(samples/'capture-integer.json'))
+                desk.compile_card(db,'ints','card','continuous')
+                wire = desk.portable(db,'card',1,1)['wire']
+                with self.assertRaisesRegex(ValueError,'awaits predecessor page 0'):
+                    desk.apply_delivery(db,'blank',wire,1)
+                report = desk.export(db,'blank')
+                self.assertEqual((report['applications'],report['parameter']),(0,0))
+                with self.assertRaisesRegex(ValueError,'no receipt'):
+                    desk.receipt(db,'blank',1)
+                desk.apply_page(db,'station','card',0)
+            with Database(archive) as db:
+                second = desk.apply_page(db,'station','card',1)['receipt']
+                report = desk.export(db,'station')
+                self.assertEqual((report['applications'],report['net_delta']),(2,4))
+                retry = desk.apply_page(db,'station','card',1)
+                self.assertTrue(retry['repeated'])
+                self.assertEqual(retry['receipt'],second)
+                self.assertEqual(desk.export(db,'station')['applications'],2)
+                with self.assertRaisesRegex(ValueError,'awaits predecessor page 0'):
+                    desk.apply_delivery(db,'other',desk.portable(db,'card',1,1)['wire'],1)
+
+    def test_cli_default_card_flow_checks_both_devices(self):
+        samples = Path(__file__).resolve().parent.parent/'samples'
+        with TemporaryDirectory() as folder:
+            cli = [sys.executable,'-m','pulsetape','--db',str(Path(folder,'replay.sqlite'))]
+            def run(*argv):
+                return subprocess.run([*cli,*argv],capture_output=True,text=True)
+            self.assertEqual(run('capture','round','4','2',str(samples/'capture-whole.json')).returncode,0)
+            self.assertEqual(run('compile','round','card').returncode,0)
+            self.assertEqual(run('apply','console','card','0').returncode,0)
+            self.assertEqual(run('apply','console','card','1').returncode,0)
+            console = json.loads(run('export','console').stdout)
+            self.assertEqual((console['applications'],console['net_delta']),(2,5))
+            wire = json.loads(run('wire','card','1','1').stdout)
+            delivery = Path(folder,'page-delivery.json')
+            delivery.write_text(json.dumps(wire))
+            rejected = run('apply-wire','temp',str(delivery),'1')
+            self.assertEqual(rejected.returncode,2)
+            self.assertIn('awaits predecessor page 0',rejected.stderr)
+            temp = json.loads(run('export','temp').stdout)
+            self.assertEqual((temp['applications'],temp['net_delta'],temp['parameter']),(0,0,0))

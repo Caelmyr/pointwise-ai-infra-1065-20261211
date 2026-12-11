@@ -82,3 +82,12 @@ class TestReplay(TestCase):
         self.assertEqual(state['parameter'],16)
         self.assertEqual(proof['start'],2)
         self.assertEqual(device.first_gap(state),0)
+
+    def test_continuous_mid_card_is_rejected_without_applied_predecessor(self):
+        with self.assertRaisesRegex(ValueError,'awaits predecessor page 0'):
+            device.apply(self.state,self.card,self.pages[1],1)
+        self.assertEqual((self.state['parameter'],self.state['pages'],self.state['serial']),(10,[],0))
+        active,_ = device.apply(self.state,self.card,self.pages[0],0)
+        state,receipt = device.apply(active,self.card,self.pages[1],1)
+        self.assertEqual((receipt['before'],receipt['after']),(9,12))
+        self.assertEqual(state['pages'],[0,1])

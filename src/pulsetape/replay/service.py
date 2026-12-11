@@ -1,7 +1,7 @@
 """Enforce consumer card identity and run one qualified page at a time."""
 from pulsetape.pages.service import read
 
-from .contracts import check_board, cold
+from .contracts import check_board, cold, page_error
 from .pulses import bind, verify_transition
 
 
@@ -10,12 +10,23 @@ def check_assignment(state, card, page):
         raise ValueError('device is already bound to another card')
 
 
+def waits_predecessor(state, card, number):
+    return card['profile'] == 'continuous' and number > 0 and number-1 not in state['pages']
+
+
+def check_predecessor(state, card, number):
+    """A continuous page after page 0 needs its predecessor applied here."""
+    if waits_predecessor(state, card, number):
+        raise ValueError(page_error(state, number))
+
+
 def apply(state, card, raw_page, number):
     check_board(state)
     page = read(card, raw_page, number)
     check_assignment(state, card, number)
     if number in state['pages']:
         raise ValueError('duplicate must use original application receipt')
+    check_predecessor(state, card, number)
     next_state, receipt = bind(state, page)
     check_board(next_state)
     return verify_transition(state, next_state, receipt), receipt
@@ -57,7 +68,7 @@ def readiness(state, card, raw, number):
     page = read(card, raw, number)
     same_card = state['card_id'] in (None, card['card_id'])
     duplicate = same_card and number in state['pages']
-    waits = same_card and not duplicate and card['profile'] == 'continuous' and number > 0 and number-1 not in state['pages']
+    waits = same_card and not duplicate and waits_predecessor(state, card, number)
     envelope = remaining_capacity(state['parameter'], page['pulses'])
     if not same_card:
         reason = 'card_mismatch'

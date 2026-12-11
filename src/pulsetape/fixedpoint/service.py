@@ -4,14 +4,13 @@ from fractions import Fraction
 from pulsetape.fragments.service import logical_id, ordered
 
 from .contracts import profile as valid_profile
-from .reduce import describe_numbers, evaluate, materialize, transport_windows
+from .reduce import describe_numbers, domain_starts, evaluate, materialize
 
 
 def trace(record, profile):
     valid_profile(profile)
     rows = ordered(record)
-    windows = transport_windows(rows)
-    pulses = materialize(windows)
+    pulses = materialize(rows, domain_starts(profile, record['ticks'], record['width']))
     return {'profile': profile, 'logical_id': logical_id(record, rows), 'pulses': pulses,
             'ticks': record['ticks'], 'width': record['width'], 'stats': describe_numbers(pulses)}
 
@@ -21,7 +20,7 @@ def trace_audit(record, profile, pulses):
     rows = ordered(record)
     if not isinstance(pulses, list) or len(pulses) != len(rows):
         raise ValueError('pulse count does not match logical ticks')
-    boundaries = range(0, len(rows), record['width']) if profile == 'seekable' else (0,)
+    boundaries = domain_starts(profile, len(rows), record['width'])
     result = evaluate(rows, pulses, boundaries)
     exact = sum((Fraction(value) for _, value, _ in rows), Fraction(0))
     return {'logical_id': logical_id(record, rows), 'profile': profile, 'total_residual': str(exact),
